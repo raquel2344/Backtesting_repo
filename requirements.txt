@@ -1,0 +1,6 @@
+alpaca-py
+pandas
+matplotlib
+ta
+python-dotenv
+backtrader

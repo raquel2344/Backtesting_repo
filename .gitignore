@@ -1,0 +1,10 @@
+config.py
+__pycache__/
+*.pyc
+.env
+venv/
+.DS_Store
+results/*.png
+results/*.csv
+trading_log.txt
+cron_output.log
