@@ -19,7 +19,7 @@
 
 ## February 11, 2026: original version
 
-This is the version that traded from February to December 2026. It's saved in the project's history as commit `4c3bc06`:
+This version started running in February 2026 and sent its first order on April 9. It's saved in the project's history as commit `4c3bc06`:
 
 - [Original bot](https://github.com/raquel2344/Backtesting_repo/blob/4c3bc069bcd739604a285dce115e27a65d59ff27/trading_bot.py)
 - [Original setup guide](https://github.com/raquel2344/Backtesting_repo/blob/4c3bc069bcd739604a285dce115e27a65d59ff27/BOT_SETUP.md)
