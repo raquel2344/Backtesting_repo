@@ -1,258 +1,227 @@
 """
-PinkPaper Automated Trading Bot
-EMA 8/21 Crossover Strategy
-Runs daily after market close to check for signals and execute trades.
+PinkPaper trading bot: EMA 8/21 crossover on AMD and QQQ, Alpaca PAPER account only.
+
+  python3 trading_bot.py             check the signals and send any orders
+  python3 trading_bot.py --dry-run   show what it would do and send nothing
+
+Rule: hold a symbol while its 8 day EMA is above its 21 day EMA, and hold nothing
+in it otherwise. Because the bot compares that rule with what the account really
+holds, a day it didn't run is caught up on the next run.
+
+Keys: PINKPAPER_ALPACA_KEY and PINKPAPER_ALPACA_SECRET (environment variables),
+or ALPACA_API_KEY and ALPACA_SECRET_KEY in config.py.
 """
 
+import json
 import os
-from datetime import datetime, timedelta
-from alpaca.trading.client import TradingClient
-from alpaca.trading.requests import MarketOrderRequest
-from alpaca.trading.enums import OrderSide, TimeInForce
-from alpaca.data.historical import StockHistoricalDataClient
-from alpaca.data.requests import StockBarsRequest
-from alpaca.data.timeframe import TimeFrame
-import pandas as pd
+import sys
+import time
+import urllib.error
+import urllib.parse
+import urllib.request
+from datetime import date, datetime, timedelta, timezone
+from pathlib import Path
+from zoneinfo import ZoneInfo
 
 # ============ CONFIGURATION ============
-import config
-
-# Symbols to trade
 SYMBOLS = ["AMD", "QQQ"]
-
-# Strategy parameters
 EMA_FAST = 8
 EMA_SLOW = 21
+POSITION_SIZE_PCT = 0.10  # 10% of the account per symbol
 
-# Position sizing (percentage of portfolio per position)
-POSITION_SIZE_PCT = 0.10  # 10% of portfolio per trade
+# EMAs need a long run-up. With a short one, the starting day still affects the
+# result, and yesterday's values change from one run to the next.
+HISTORY_DAYS = 400
+MIN_BARS = 200
 
-# Logging
-LOG_FILE = "trading_log.txt"
-# ======================================
+LOG_FILE = Path(os.environ.get("PINKPAPER_LOG_DIR", ".")) / "trading_log.txt"
+# =======================================
 
-
-def log_message(message):
-    """Log message to console and file."""
-    timestamp = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
-    log_entry = f"[{timestamp}] {message}"
-    print(log_entry)
-    
-    with open(LOG_FILE, "a") as f:
-        f.write(log_entry + "\n")
+TRADE_URL = "https://paper-api.alpaca.markets"  # the paper address, on purpose not configurable
+DATA_URL = "https://data.alpaca.markets"
+NEW_YORK = ZoneInfo("America/New_York")
+CHICAGO = ZoneInfo("America/Chicago")
 
 
-def get_trading_client():
-    """Initialize Alpaca trading client."""
-    return TradingClient(
-        api_key=config.ALPACA_API_KEY,
-        secret_key=config.ALPACA_SECRET_KEY,
-        paper=True  # Paper trading
-    )
+class BotError(Exception):
+    """Something is wrong, so the bot should not trade on this."""
 
 
-def get_data_client():
-    """Initialize Alpaca data client."""
-    return StockHistoricalDataClient(
-        api_key=config.ALPACA_API_KEY,
-        secret_key=config.ALPACA_SECRET_KEY
-    )
+class DuplicateOrder(BotError):
+    """This exact order was already sent."""
 
 
-def get_historical_data(data_client, symbol, days=50):
-    """Fetch historical daily bars for EMA calculation."""
-    end_date = datetime.now()
-    start_date = end_date - timedelta(days=days)
-    
-    request = StockBarsRequest(
-        symbol_or_symbols=[symbol],
-        timeframe=TimeFrame.Day,
-        start=start_date,
-        end=end_date
-    )
-    
-    bars = data_client.get_stock_bars(request)
-    df = bars.df
-    
-    # Handle multi-index
-    if isinstance(df.index, pd.MultiIndex):
-        df = df.reset_index(level=0, drop=True)
-    
-    return df.sort_index()
+def log_message(message, dry_run=False):
+    """Print a line and, on a real run, add it to the log file."""
+    entry = f"[{datetime.now(CHICAGO):%Y-%m-%d %H:%M:%S}] {message}"
+    print(entry)
+    if not dry_run:
+        with open(LOG_FILE, "a", encoding="utf-8") as f:
+            f.write(entry + "\n")
 
 
-def calculate_ema_signal(df):
-    """
-    Calculate EMA crossover signal.
-    Returns: 'BUY', 'SELL', or 'HOLD'
-    """
-    df = df.copy()
-    
-    # Calculate EMAs
-    df['ema_fast'] = df['close'].ewm(span=EMA_FAST, adjust=False).mean()
-    df['ema_slow'] = df['close'].ewm(span=EMA_SLOW, adjust=False).mean()
-    
-    # Get last two rows to detect crossover
-    if len(df) < 2:
-        return 'HOLD', None, None
-    
-    current = df.iloc[-1]
-    previous = df.iloc[-2]
-    
-    current_fast = current['ema_fast']
-    current_slow = current['ema_slow']
-    previous_fast = previous['ema_fast']
-    previous_slow = previous['ema_slow']
-    
-    # Detect crossover
-    # BUY: Fast crosses above Slow (was below, now above)
-    if previous_fast <= previous_slow and current_fast > current_slow:
-        return 'BUY', current_fast, current_slow
-    
-    # SELL: Fast crosses below Slow (was above, now below)
-    if previous_fast >= previous_slow and current_fast < current_slow:
-        return 'SELL', current_fast, current_slow
-    
-    return 'HOLD', current_fast, current_slow
+def load_keys():
+    key = os.environ.get("PINKPAPER_ALPACA_KEY")
+    secret = os.environ.get("PINKPAPER_ALPACA_SECRET")
+    if key and secret:
+        return key, secret
+    try:
+        import config
+    except ImportError:
+        raise BotError("No keys: set PINKPAPER_ALPACA_KEY and PINKPAPER_ALPACA_SECRET.") from None
+    return config.ALPACA_API_KEY, config.ALPACA_SECRET_KEY
 
 
-def get_account_info(trading_client):
-    """Get account balance and buying power."""
-    account = trading_client.get_account()
-    return {
-        'equity': float(account.equity),
-        'buying_power': float(account.buying_power),
-        'cash': float(account.cash)
+def api(base, path, method="GET", body=None, **query):
+    """Call Alpaca. Connection problems and server errors are retried."""
+    key, secret = load_keys()
+    url = base + path + ("?" + urllib.parse.urlencode(query) if query else "")
+    data = json.dumps(body).encode() if body else None
+    headers = {
+        "APCA-API-KEY-ID": key,
+        "APCA-API-SECRET-KEY": secret,
+        "Content-Type": "application/json",
     }
-
-
-def get_position(trading_client, symbol):
-    """Get current position for a symbol. Returns None if no position."""
-    try:
-        position = trading_client.get_open_position(symbol)
-        return {
-            'qty': float(position.qty),
-            'market_value': float(position.market_value),
-            'avg_entry_price': float(position.avg_entry_price),
-            'unrealized_pl': float(position.unrealized_pl)
-        }
-    except Exception:
-        return None
-
-
-def calculate_shares_to_buy(trading_client, symbol, current_price):
-    """Calculate number of shares to buy based on position sizing."""
-    account = get_account_info(trading_client)
-    position_value = account['equity'] * POSITION_SIZE_PCT
-    shares = int(position_value / current_price)
-    return max(1, shares)  # At least 1 share
-
-
-def execute_buy(trading_client, symbol, qty):
-    """Execute a market buy order."""
-    try:
-        order_request = MarketOrderRequest(
-            symbol=symbol,
-            qty=qty,
-            side=OrderSide.BUY,
-            time_in_force=TimeInForce.DAY
-        )
-        order = trading_client.submit_order(order_request)
-        log_message(f"✅ BUY ORDER SUBMITTED: {qty} shares of {symbol} | Order ID: {order.id}")
-        return order
-    except Exception as e:
-        log_message(f"❌ BUY ORDER FAILED for {symbol}: {e}")
-        return None
-
-
-def execute_sell(trading_client, symbol, qty):
-    """Execute a market sell order."""
-    try:
-        order_request = MarketOrderRequest(
-            symbol=symbol,
-            qty=qty,
-            side=OrderSide.SELL,
-            time_in_force=TimeInForce.DAY
-        )
-        order = trading_client.submit_order(order_request)
-        log_message(f"✅ SELL ORDER SUBMITTED: {qty} shares of {symbol} | Order ID: {order.id}")
-        return order
-    except Exception as e:
-        log_message(f"❌ SELL ORDER FAILED for {symbol}: {e}")
-        return None
-
-
-def run_bot():
-    """Main bot execution."""
-    log_message("=" * 50)
-    log_message("🤖 PinkPaper Trading Bot Started")
-    log_message(f"Strategy: EMA {EMA_FAST}/{EMA_SLOW} Crossover")
-    log_message(f"Symbols: {', '.join(SYMBOLS)}")
-    log_message("=" * 50)
-    
-    # Initialize clients
-    trading_client = get_trading_client()
-    data_client = get_data_client()
-    
-    # Get account info
-    account = get_account_info(trading_client)
-    log_message(f"💰 Account Equity: ${account['equity']:,.2f}")
-    log_message(f"💵 Buying Power: ${account['buying_power']:,.2f}")
-    log_message("-" * 50)
-    
-    # Check each symbol
-    for symbol in SYMBOLS:
-        log_message(f"\n📊 Analyzing {symbol}...")
-        
+    for attempt in range(4):
         try:
-            # Get historical data
-            df = get_historical_data(data_client, symbol)
-            current_price = df['close'].iloc[-1]
-            log_message(f"   Current Price: ${current_price:.2f}")
-            
-            # Calculate signal
-            signal, ema_fast, ema_slow = calculate_ema_signal(df)
-            log_message(f"   EMA {EMA_FAST}: ${ema_fast:.2f}")
-            log_message(f"   EMA {EMA_SLOW}: ${ema_slow:.2f}")
-            log_message(f"   Signal: {signal}")
-            
-            # Get current position
-            position = get_position(trading_client, symbol)
-            has_position = position is not None
-            
-            if has_position:
-                log_message(f"   Current Position: {position['qty']} shares @ ${position['avg_entry_price']:.2f}")
-                log_message(f"   Unrealized P&L: ${position['unrealized_pl']:.2f}")
+            request = urllib.request.Request(url, data=data, headers=headers, method=method)
+            with urllib.request.urlopen(request, timeout=30) as response:
+                return json.loads(response.read())
+        except urllib.error.HTTPError as e:
+            text = e.read()[:300].decode(errors="replace")
+            if "client_order_id must be unique" in text:
+                raise DuplicateOrder(text) from None
+            problem = f"{method} {path} failed: {e.code} {text}"
+            if e.code != 429 and e.code < 500:
+                raise BotError(problem) from None
+        except OSError as e:
+            problem = f"{method} {path} failed: {e}"
+        if attempt < 3:
+            time.sleep(2 ** (attempt + 1))
+    raise BotError(problem)
+
+
+def last_finished_session(now):
+    """Date of the latest market day that has already closed (handles holidays and early closes)."""
+    today = now.astimezone(NEW_YORK).date()
+    days = api(TRADE_URL, "/v2/calendar", start=today - timedelta(days=10), end=today)
+    finished = [
+        d["date"]
+        for d in days
+        if datetime.strptime(f"{d['date']} {d['close']}", "%Y-%m-%d %H:%M").replace(tzinfo=NEW_YORK) <= now
+    ]
+    if not finished:
+        raise BotError("Alpaca's calendar shows no finished market day in the last 10 days.")
+    return date.fromisoformat(max(finished))
+
+
+def get_closes(symbol, session, now):
+    """Split-adjusted daily closes up to and including the given market day."""
+    query = {
+        "timeframe": "1Day",
+        "adjustment": "split",
+        "limit": 1000,
+        "start": session - timedelta(days=HISTORY_DAYS),
+        # Alpaca's free data plan refuses the most recent 15 minutes.
+        "end": (now - timedelta(minutes=16)).astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+    }
+    bars = api(DATA_URL, f"/v2/stocks/{symbol}/bars", **query).get("bars") or []
+    closes = {}
+    for bar in bars:
+        day = datetime.fromisoformat(bar["t"].replace("Z", "+00:00")).astimezone(NEW_YORK).date()
+        if day <= session:  # leaves out today's unfinished bar while the market is open
+            closes[day] = float(bar["c"])
+    if session not in closes:
+        raise BotError(f"{symbol} has no price for {session} yet.")
+    if len(closes) < MIN_BARS:
+        raise BotError(f"{symbol} has only {len(closes)} days of prices, and the averages need {MIN_BARS}.")
+    return [closes[day] for day in sorted(closes)]
+
+
+def ema(closes, span):
+    alpha = 2 / (span + 1)
+    value = closes[0]
+    for close in closes[1:]:
+        value = alpha * close + (1 - alpha) * value
+    return value
+
+
+def decide(closes, held_qty, equity):
+    """Return ('buy' | 'sell' | None, shares, fast EMA, slow EMA)."""
+    fast, slow = ema(closes, EMA_FAST), ema(closes, EMA_SLOW)
+    if fast > slow and held_qty == 0:
+        shares = int(equity * POSITION_SIZE_PCT / closes[-1])
+        return ("buy" if shares else None), shares, fast, slow
+    if fast < slow and held_qty > 0:
+        return "sell", held_qty, fast, slow
+    return None, 0, fast, slow
+
+
+def send_order(symbol, side, qty, session):
+    """Send a market order. The ID is fixed per symbol, side and day, so it can't be sent twice."""
+    return api(
+        TRADE_URL,
+        "/v2/orders",
+        "POST",
+        {
+            "symbol": symbol,
+            "qty": str(qty),
+            "side": side,
+            "type": "market",
+            "time_in_force": "day",
+            "client_order_id": f"pinkpaper-{symbol}-{side}-{session}",
+        },
+    )
+
+
+def run_bot(dry_run=False, now=None):
+    """Check every symbol once. Returns False if anything went wrong."""
+    now = now or datetime.now(timezone.utc)
+
+    def log(message):
+        log_message(message, dry_run)
+
+    log("PinkPaper bot started" + (" (dry run)" if dry_run else ""))
+    try:
+        session = last_finished_session(now)
+        equity = float(api(TRADE_URL, "/v2/account")["equity"])
+        positions = {p["symbol"]: float(p["qty"]) for p in api(TRADE_URL, "/v2/positions")}
+        pending = {o["symbol"] for o in api(TRADE_URL, "/v2/orders", status="open", limit=500)}
+    except BotError as e:
+        log(f"ERROR, nothing was traded: {e}")
+        return False
+    log(f"Account ${equity:,.2f}, using closing prices for {session}")
+
+    ok = True
+    for symbol in SYMBOLS:
+        try:
+            closes = get_closes(symbol, session, now)
+            held = positions.get(symbol, 0)
+            side, qty, fast, slow = decide(closes, held, equity)
+            qty = int(qty) if qty == int(qty) else qty
+            status = (
+                f"{symbol}: close ${closes[-1]:.2f}, EMA {EMA_FAST} ${fast:.2f}, "
+                f"EMA {EMA_SLOW} ${slow:.2f}, holding {held:g}"
+            )
+            if side is None:
+                log(f"{status}. No change.")
+            elif symbol in pending:
+                log(f"{status}. Would {side} {qty}, but an order is already waiting.")
+            elif dry_run:
+                log(f"{status}. Would {side} {qty}.")
             else:
-                log_message(f"   Current Position: None")
-            
-            # Execute trades based on signal
-            if signal == 'BUY' and not has_position:
-                shares = calculate_shares_to_buy(trading_client, symbol, current_price)
-                log_message(f"   🟢 BUY SIGNAL - Buying {shares} shares...")
-                execute_buy(trading_client, symbol, shares)
-                
-            elif signal == 'SELL' and has_position:
-                shares = int(position['qty'])
-                log_message(f"   🔴 SELL SIGNAL - Selling {shares} shares...")
-                execute_sell(trading_client, symbol, shares)
-                
-            elif signal == 'BUY' and has_position:
-                log_message(f"   ⏸️ BUY signal but already in position - HOLDING")
-                
-            elif signal == 'SELL' and not has_position:
-                log_message(f"   ⏸️ SELL signal but no position - SKIPPING")
-                
-            else:
-                log_message(f"   ⏸️ No crossover detected - HOLDING")
-                
-        except Exception as e:
-            log_message(f"   ❌ Error processing {symbol}: {e}")
-    
-    log_message("\n" + "=" * 50)
-    log_message("🤖 Bot Run Complete")
-    log_message("=" * 50 + "\n")
+                order = send_order(symbol, side, qty, session)
+                log(f"{status}. ORDER SENT: {side} {qty}, ID {order['id']}")
+        except DuplicateOrder:
+            log(f"{symbol}: this order was already sent for {session}, so it wasn't sent again.")
+        except BotError as e:
+            log(f"{symbol}: ERROR, not traded: {e}")
+            ok = False
+    log("PinkPaper bot finished" + ("" if ok else " with errors"))
+    return ok
 
 
 if __name__ == "__main__":
-    run_bot()
+    if set(sys.argv[1:]) - {"--dry-run"}:
+        sys.exit("Usage: python3 trading_bot.py [--dry-run]")
+    sys.exit(0 if run_bot(dry_run="--dry-run" in sys.argv) else 1)
