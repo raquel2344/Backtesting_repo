@@ -1,168 +1,86 @@
 # Trading Backtest Lab
 
-A Python-based trading strategy backtest framework using Alpaca's paper trading API. This project allows you to test and evaluate stock trading strategies against historical market data.
+A Python lab for testing stock trading rules on past prices, plus a bot that runs one of those rules in an Alpaca paper trading account. All of the bot's trades use simulated money.
 
-## Project Overview
+The rule it runs is a moving average crossover on AMD and QQQ. Compared with simply buying and holding the same two symbols, **the crossover made less money in three of the four tests below**. Its advantage was smaller drops along the way.
 
-Trading Backtest Lab provides tools to:
+![Growth of $10,000 from 2016 through 2025, crossover rule compared with buy and hold, for AMD and QQQ](docs/comparison.png)
 
-- Test technical analysis strategies (EMA Crossover, and more)- Fetch historical price data from Alpaca
+## Results
 
-## Strategies Included- Visualize strategy performance with price charts and trade markers- Calculate performance metrics (win rate, P&L, return %)- Simulate trades with realistic entry/exit signals
+| Period | Symbol | Crossover, per year | Buy and hold, per year | Crossover, worst drop | Buy and hold, worst drop |
+|---|---|---|---|---|---|
+| 2006 to 2015 | AMD | -3.2% | -21.1% | -66.2% | -96.2% |
+| 2006 to 2015 | QQQ | 4.6% | 11.7% | -23.2% | -53.4% |
+| 2016 to 2025 | AMD | 31.6% | 54.0% | -48.1% | -65.4% |
+| 2016 to 2025 | QQQ | 12.5% | 19.5% | -26.4% | -35.1% |
 
-1. **EMA Crossover** - A simple mean reversion strategy using dual exponential moving averages
-   - Fast EMA (default 8-period) and Slow EMA (default 21-period)
+AMD from 2006 to 2015 is the one case where the crossover came out ahead, because it sat out part of a long decline.
 
-   - Generates buy signals when fast EMA crosses above slow EMA
+**How the test works:** signals use the closing price and trades fill at the next day's open. Each trade costs 0.05%, prices include splits and dividends, and cash earns nothing. The test puts all the money in one symbol at a time, while the bot puts about 10% of the account in each. Taxes are left out, and AMD had an unusually strong decade from 2016 to 2025, so its numbers say little about a typical stock.
 
-   - Generates sell signals when fast EMA crosses below slow EMA
+You can reproduce the table and chart without any API keys:
 
-2. **OVT Strategy** (Placeholder)
-   - Oliver Velez Trading strategy template
-
-   - Designed for 2-minute bars with 20/200 SMA
-
-   - TODO: Implement narrow state detection, elephant bars, and color game logic - Focuses on first 20 minutes of market open
-
-## Setup Instructions
-
-### 1. Clone the Repository
-
-git clone <repository_url>```bash
-
-````cd Backtesting_repo
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-This software is for educational and research purposes only. Trading stocks involves substantial risk of loss. Past performance does not guarantee future results. Always consult with a financial advisor before making investment decisions.## DisclaimerThis project is provided as-is for educational purposes.## License- [ ] Walk-forward analysis and Monte Carlo simulations- [ ] Live trading capability with Alpaca API- [ ] Optimization framework for parameter tuning- [ ] More technical indicators (RSI, MACD, Bollinger Bands)- [ ] Risk management with stop-loss/take-profit- [ ] Multiple timeframe analysis## Future Enhancements```========================================Return: 1.62%Final Capital: $101,620.00Total P&L: $1,620.00Avg Loss: -$150.25Avg Win: $285.50Win Rate: 58.33%Total Trades: 12----------------------------------------Period: Feb 2025 - Feb 2026Strategy: EMA 8/21 CrossoverSymbol: AMD========================================BACKTEST RESULTS========================================```## Example Output- Always paper trade before risking real capital- Past performance does not guarantee future results- Historical backtests don't account for slippage, commissions, or gaps🔍 **Backtesting Limitations**: 📊 **Paper Trading**: This project uses Alpaca's paper trading API by default - no real money is at risk.- The file is already in `.gitignore` but please double-check before pushing.⚠️ **Security**: Never commit `config.py` to GitHub! It contains your API credentials.## Important Notes```    └── .gitkeep            # Output folder for charts and reports└── results/│   └── data_fetcher.py     # Alpaca API integration│   ├── __init__.py├── utils/│   └── ovt_strategy.py     # OVT strategy placeholder│   ├── ema_crossover.py    # EMA crossover strategy implementation│   ├── __init__.py├── strategies/├── run_backtest.py         # Main backtest runner├── config.py               # API configuration (never commit!)├── .gitignore              # Git ignore patterns├── requirements.txt          # Python dependencies├── README.md                 # This fileBacktesting_repo/```## Project Structure   - Sell signals (red triangles ▼)   - Buy signals (green triangles ▲)   - Slow EMA (red line)   - Fast EMA (blue line)   - Price action (black line)2. **Performance Chart** - Saved to `results/` folder showing:1. **Console Summary** - Trade statistics and performance metricsThe backtest generates:## Output```INITIAL_CAPITAL = 100000 # Starting capital for backtestEMA_SLOW = 21            # Slow EMA periodEMA_FAST = 8             # Fast EMA periodSYMBOL = "AMD"           # Change to any stock symbol```pythonYou can modify the backtest parameters in `run_backtest.py`:## Configuration```python run_backtest.py```bash### 6. Run the BacktestYou can get free API credentials at: https://alpaca.markets```ALPACA_BASE_URL = "https://paper-api.alpaca.markets"ALPACA_SECRET_KEY = "your_actual_secret_key_here"ALPACA_API_KEY = "your_actual_api_key_here"```pythonEdit `config.py` and replace the placeholder values with your actual Alpaca API keys:### 5. Configure Alpaca API Credentials```pip install -r requirements.txt```bash### 4. Install Dependencies```venv\Scripts\activate```bash**On Windows:**```source venv/bin/activate```bash**On macOS/Linux:**### 3. Activate Virtual Environment```python -m venv venv```bash### 2. Create Virtual Environment
-````
-
+```bash
+python3 run_comparison.py --start 2016-01-01 --end 2026-01-01
+python3 run_comparison.py --start 2006-01-01 --end 2016-01-01
 ```
 
+## The rule
+
+The rule compares two exponential moving averages (EMAs) of the daily closing price. An EMA gives recent days more weight.
+
+- When the 8 day EMA is above the 21 day EMA, it holds the stock.
+- When the 8 day EMA is below the 21 day EMA, it holds cash.
+
+## Get started
+
+```bash
+git clone https://github.com/raquel2344/backtesting_repo.git
+cd backtesting_repo
+python3 -m venv venv
+source venv/bin/activate
+pip install -r requirements.txt
 ```
+
+`run_comparison.py` works right away. The other backtests get their prices from Alpaca, so they need free paper trading keys from [alpaca.markets](https://alpaca.markets):
+
+```bash
+cp config.example.py config.py   # then paste your paper keys into config.py
+```
+
+Git ignores `config.py`, so your keys stay on your computer.
+
+## What's in here
+
+| File | What it does |
+|---|---|
+| `run_comparison.py` | Compares the crossover with buying and holding |
+| `run_backtest.py` | Tests the crossover on one symbol, with optional stop loss and take profit |
+| `run_backtest_bt.py` | Runs the crossover in Backtrader, with Sharpe ratio and drawdown |
+| `run_backtest_ovt.py` | Tests an experimental day trading strategy based on Oliver Velez's methods, on 5 minute bars |
+| `trading_bot.py` | Runs the crossover on AMD and QQQ in an Alpaca paper account |
+| `strategies/` | The strategy rules |
+| `tests/` | Automated tests for the bot and the backtests |
+
+To change the symbol or settings, edit the configuration block at the top of each script.
+
+## The paper trading bot
+
+The bot works out what the rule says to hold, compares that with what the account holds, and sends orders for the difference. If it misses a day, the next run catches up. It can only reach Alpaca's paper address.
+
+```bash
+python3 trading_bot.py --dry-run   # shows what it would do, sends nothing
+```
+
+[BOT_SETUP.md](BOT_SETUP.md) covers keys, scheduling and troubleshooting.
+
+## Run the tests
+
+```bash
+python3 -m unittest discover tests
+```
+
+## Disclaimer
+
+This project is for education and research. It isn't financial advice, and past results don't predict future ones.

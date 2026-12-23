@@ -12,9 +12,7 @@ Your run_backtest.py works great. This adds:
   - Easier to add new strategies (like OVT)
 
 HOW TO RUN:
-  cd /Users/raqueljoya/Trading2026/Backtesting_repo
-  source venv/bin/activate
-  python3 run_backtest_bt.py
+  python3 run_backtest_bt.py   (from the repository folder, with your venv active)
 """
 
 import backtrader as bt

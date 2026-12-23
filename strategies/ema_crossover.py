@@ -1,6 +1,6 @@
 """
 EMA Crossover Strategy
-Simple mean reversion strategy using two exponential moving averages.
+Trend following strategy using two exponential moving averages.
 Generates signals when the fast EMA crosses the slow EMA.
 Now includes Stop Loss and Take Profit functionality for Phase 2 testing.
 """
@@ -39,18 +39,21 @@ def calculate_signals(df, fast_period=8, slow_period=21):
     
     # Detect crossovers: when signal changes
     df['crossover'] = df['signal'].diff().fillna(0) != 0
+
+    # Both EMAs start at the first close, so early crosses are start-up noise
+    df.iloc[:slow_period, df.columns.get_loc('crossover')] = False
     
     return df
 
 
-def run_backtest(df, initial_capital=100000, risk_per_trade=0.02, stop_loss_pct=None, take_profit_pct=None):
+def run_backtest(df, initial_capital=100000, position_pct=0.10, stop_loss_pct=None, take_profit_pct=None):
     """
     Run backtest simulation on the EMA crossover strategy.
     
     Args:
         df (pd.DataFrame): DataFrame with 'close', 'high', 'low' and 'signal' columns
         initial_capital (float): Starting capital (default: 100,000)
-        risk_per_trade (float): Risk per trade as fraction of capital (default: 0.02)
+        position_pct (float): Fraction of capital put into each trade (default: 0.10)
         stop_loss_pct (float): Stop loss percentage (e.g., 0.02 for 2%). None = no stop loss.
         take_profit_pct (float): Take profit percentage (e.g., 0.04 for 4%). None = no take profit.
     
@@ -118,21 +121,22 @@ def run_backtest(df, initial_capital=100000, risk_per_trade=0.02, stop_loss_pct=
             
             # Execute exit if triggered
             if exit_triggered:
-                pnl = exit_price - entry_price
-                pnl_pct = (pnl / entry_price) * 100
+                pnl = (exit_price - entry_price) * shares
+                pnl_pct = (exit_price / entry_price - 1) * 100
                 
                 trades.append({
                     'entry_date': entry_date,
                     'exit_date': idx,
                     'entry_price': entry_price,
                     'exit_price': exit_price,
+                    'shares': shares,
                     'pnl': pnl,
                     'pnl_pct': pnl_pct,
                     'exit_reason': exit_reason
                 })
                 
                 # Update capital
-                capital += pnl * (capital / (entry_price * 100))
+                capital += pnl
                 
                 position = None
                 entry_price = None
@@ -142,6 +146,7 @@ def run_backtest(df, initial_capital=100000, risk_per_trade=0.02, stop_loss_pct=
         if position is None and signal == 1 and row['crossover']:
             position = 'long'
             entry_price = current_price
+            shares = int(capital * position_pct / entry_price)
             entry_date = idx
     
     # Calculate statistics
