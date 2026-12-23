@@ -1,8 +1,8 @@
-# Trading Backtest Lab
+# PinkPaper Trading Bot
 
-A Python lab for testing stock trading rules on past prices, plus a bot that runs one of those rules in an Alpaca paper trading account. All of the bot's trades use simulated money.
+A Python bot that trades AMD and QQQ in an Alpaca paper trading account, plus the backtests that check its rule on past prices. All of the bot's trades use simulated money.
 
-The rule it runs is a moving average crossover on AMD and QQQ. Compared with simply buying and holding the same two symbols, **the crossover made less money in three of the four tests below**. Its advantage was smaller drops along the way.
+The bot follows a moving average crossover. Compared with simply buying and holding the same two symbols, **the crossover made less money in three of the four tests below**. Its advantage was smaller drops along the way.
 
 ![Growth of $10,000 from 2016 through 2025, crossover rule compared with buy and hold, for AMD and QQQ](docs/comparison.png)
 
@@ -36,8 +36,8 @@ The rule compares two exponential moving averages (EMAs) of the daily closing pr
 ## Get started
 
 ```bash
-git clone https://github.com/raquel2344/backtesting_repo.git
-cd backtesting_repo
+git clone https://github.com/raquel2344/pinkpaper-trading-bot.git
+cd pinkpaper-trading-bot
 python3 -m venv venv
 source venv/bin/activate
 pip install -r requirements.txt
