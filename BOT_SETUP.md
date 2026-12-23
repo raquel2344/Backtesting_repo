@@ -1,150 +1,47 @@
-# 🤖 PinkPaper Trading Bot Setup Guide
+# PinkPaper trading bot setup
 
-## What the Bot Does
+The bot trades AMD and QQQ in an Alpaca **paper** account. It can only reach Alpaca's paper address, so it can't place real money trades.
 
-1. Runs daily after market close
-2. Checks EMA 8/21 crossover for AMD and QQQ
-3. If BUY signal → Buys 10% of portfolio in that stock
-4. If SELL signal → Sells entire position
-5. Logs all actions to `trading_log.txt`
+## The rule
 
----
+After each market day, the bot compares two averages of daily closing prices for each symbol: an 8 day EMA and a 21 day EMA. EMAs give recent days more weight.
 
-## Quick Test (Run Manually)
+- **8 day above 21 day:** it should hold the symbol. If it doesn't, it buys with about 10% of the account.
+- **8 day below 21 day:** it should hold none. If it does, it sells every share.
+
+There is no stop loss. Orders sent after the close fill at the next market open.
+
+The bot works out what it should hold from about 400 days of prices, then compares that with what the account holds. If it misses a day, the next run catches up. This also means that if you sell AMD or QQQ by hand while the 8 day EMA is still above the 21 day EMA, the bot will buy it back.
+
+## Keys
+
+The bot reads these environment variables:
+
+| Name | Value |
+|---|---|
+| `PINKPAPER_ALPACA_KEY` | Alpaca paper key ID |
+| `PINKPAPER_ALPACA_SECRET` | Alpaca paper secret key |
+
+On your own computer, you can use a `config.py` file with `ALPACA_API_KEY` and `ALPACA_SECRET_KEY` instead. Git ignores that file, and it should never be committed.
+
+## Run it
+
+The bot needs Python 3.11 or newer on macOS or Linux, and no other packages.
 
 ```bash
-cd /Users/raqueljoya/Trading2026/Backtesting_repo
-source venv/bin/activate
-python3 trading_bot.py
+python3 trading_bot.py --dry-run   # shows what it would do, sends nothing
+python3 trading_bot.py             # sends any orders
+python3 -m unittest discover tests # runs the tests
 ```
 
-This will:
-- Connect to your PinkPaper account
-- Check AMD and QQQ for signals
-- Execute trades if crossovers detected
-- Log everything to console and file
+Each real run adds to `trading_log.txt`. Set `PINKPAPER_LOG_DIR` to keep the log in another folder.
 
----
+## Schedule it
 
-## Option 1: Schedule with Cron (Mac/Linux)
+Run it once each weekday, at least 20 minutes after the market closes at 3:00 PM Chicago time. On market holidays it checks the last finished market day again, which normally changes nothing.
 
-Run the bot automatically every weekday at 3:30 PM CT (after market close).
+Schedule it in only one place. The bot skips a symbol that already has an order waiting, and it can't send the same order twice in a day, but an older copy of the bot doesn't have those checks.
 
-### Step 1: Open crontab
-```bash
-crontab -e
-```
+## When something looks wrong
 
-### Step 2: Add this line
-```
-30 15 * * 1-5 cd /Users/raqueljoya/Trading2026/Backtesting_repo && /Users/raqueljoya/Trading2026/Backtesting_repo/venv/bin/python3 trading_bot.py >> cron_output.log 2>&1
-```
-
-This runs:
-- At 3:30 PM (15:30)
-- Every day (*)
-- Every month (*)
-- Monday through Friday (1-5)
-
-### Step 3: Save and exit
-Press `Ctrl+X`, then `Y`, then `Enter`
-
-### Step 4: Verify
-```bash
-crontab -l
-```
-
----
-
-## Option 2: Run Manually Each Day
-
-If you prefer control:
-
-1. After 3:00 PM CT, open terminal
-2. Run:
-```bash
-cd /Users/raqueljoya/Trading2026/Backtesting_repo
-source venv/bin/activate
-python3 trading_bot.py
-```
-3. Check the output for signals and trades
-
----
-
-## Configuration Options
-
-Edit `trading_bot.py` to customize:
-
-```python
-# Symbols to trade
-SYMBOLS = ["AMD", "QQQ"]  # Add or remove symbols
-
-# Strategy parameters  
-EMA_FAST = 8
-EMA_SLOW = 21
-
-# Position sizing
-POSITION_SIZE_PCT = 0.10  # 10% of portfolio per trade
-```
-
----
-
-## Checking Your Trades
-
-### View the log:
-```bash
-cat trading_log.txt
-```
-
-### Check Alpaca Dashboard:
-1. Go to https://app.alpaca.markets
-2. Switch to Paper Trading
-3. View Orders and Positions
-
----
-
-## Safety Features Built In
-
-✅ Only trades AMD and QQQ (your tested symbols)
-✅ Paper trading only (no real money)
-✅ Won't buy if already in position
-✅ Won't sell if no position exists
-✅ Logs every action for review
-✅ Uses market orders (guaranteed fills)
-
----
-
-## Troubleshooting
-
-### "No module named 'alpaca'"
-```bash
-source venv/bin/activate
-pip install alpaca-py
-```
-
-### "API key invalid"
-Check your `config.py` has correct keys from Alpaca dashboard.
-
-### Bot didn't run via cron
-Check `cron_output.log` for errors:
-```bash
-cat cron_output.log
-```
-
-### No trades executing
-- Market might be closed (weekends/holidays)
-- No EMA crossover detected (this is normal most days)
-- Check `trading_log.txt` for details
-
----
-
-## Expected Behavior
-
-Most days: **No trades** (EMAs don't cross every day)
-
-When crossover happens:
-- BUY signal → Bot buys ~10% of portfolio
-- SELL signal → Bot sells entire position
-- All logged to `trading_log.txt`
-
-This is swing trading — expect trades every few weeks, not daily.
+The bot doesn't trade a symbol if its prices are missing or out of date. It writes `ERROR` and the reason in the log, and it tries again on its next run.
