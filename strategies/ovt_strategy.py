@@ -53,9 +53,7 @@ STRATEGY RULES (simplified for algorithmic backtesting):
     - Signal exit: opposite elephant bar or color game reversal
 
 HOW TO RUN:
-    cd /Users/raqueljoya/Trading2026/Backtesting_repo
-    source venv/bin/activate
-    python3 run_backtest_ovt.py
+    python3 run_backtest_ovt.py   (from the repository folder, with your venv active)
 """
 
 import backtrader as bt

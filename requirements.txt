@@ -1,6 +1,4 @@
-alpaca-py
+alpaca-py>=0.45
 pandas
 matplotlib
-ta
-python-dotenv
 backtrader

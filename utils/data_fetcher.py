@@ -6,7 +6,7 @@ Connects to Alpaca API to fetch historical bars and account information.
 import pandas as pd
 from alpaca.data.historical import StockHistoricalDataClient
 from alpaca.data.requests import StockBarsRequest
-from alpaca.data.timeframe import TimeFrame
+from alpaca.data.timeframe import TimeFrame, TimeFrameUnit
 from alpaca.trading.client import TradingClient
 from datetime import datetime
 import config
@@ -36,8 +36,8 @@ def get_historical_bars(symbol, timeframe, start_date, end_date):
         # Convert string timeframe to TimeFrame object
         timeframe_map = {
             "1Min": TimeFrame.Minute,
-            "5Min": TimeFrame(5, "Min"),
-            "15Min": TimeFrame(15, "Min"),
+            "5Min": TimeFrame(5, TimeFrameUnit.Minute),
+            "15Min": TimeFrame(15, TimeFrameUnit.Minute),
             "1Hour": TimeFrame.Hour,
             "1Day": TimeFrame.Day,
             "1Week": TimeFrame.Week,

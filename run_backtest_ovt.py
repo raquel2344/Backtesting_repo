@@ -12,9 +12,7 @@ CHANGES FROM v1:
     400+ bars just to warm up — we adapt to available data)
 
 HOW TO RUN:
-    cd /Users/raqueljoya/Trading2026/Backtesting_repo
-    source venv/bin/activate
-    python3 run_backtest_ovt.py
+    python3 run_backtest_ovt.py   (from the repository folder, with your venv active)
 """
 
 import backtrader as bt
@@ -22,7 +20,7 @@ import pandas as pd
 from datetime import datetime, timedelta
 from alpaca.data.historical import StockHistoricalDataClient
 from alpaca.data.requests import StockBarsRequest
-from alpaca.data.timeframe import TimeFrame
+from alpaca.data.timeframe import TimeFrame, TimeFrameUnit
 from strategies.ovt_strategy import OVTStrategy
 import config
 
@@ -74,12 +72,14 @@ def fetch_intraday_data(symbol, days=90, bar_minutes=5):
     print(f"Date range: {start_date.strftime('%Y-%m-%d')} to {end_date.strftime('%Y-%m-%d')}")
     print(f"(This may take a moment — lots of intraday data)\n")
     
+    df = pd.DataFrame()
+
     # Try SIP feed first (better coverage), fall back to IEX
     for feed in ['sip', 'iex']:
         try:
             request = StockBarsRequest(
                 symbol_or_symbols=[symbol],
-                timeframe=TimeFrame(bar_minutes, TimeFrame.Minute),
+                timeframe=TimeFrame(bar_minutes, TimeFrameUnit.Minute),
                 start=start_date,
                 end=end_date,
                 feed=feed
@@ -282,18 +282,6 @@ def run():
             sqn_grade = "POOR"
         print(f"  SQN Grade:         {sqn_grade}")
     
-    # Side-by-side comparison note
-    print(f"\n{'='*60}")
-    print(f"  HEAD-TO-HEAD: OVT vs EMA CROSSOVER")
-    print(f"  ─────────────────────────────────────")
-    print(f"  Metric           OVT          EMA 8/21")
-    print(f"  Return:          {total_return:+.2f}%       +7.61%")
-    print(f"  Win Rate:        {win_rate:.1f}%         40.0%")
-    if sharpe_ratio:
-        print(f"  Sharpe:          {sharpe_ratio:.3f}        1.091")
-    print(f"  Max Drawdown:    {max_dd:.2f}%        4.17%")
-    if sqn_value:
-        print(f"  SQN:             {sqn_value:.2f}         1.01")
     print(f"{'='*60}")
     
     # Chart
